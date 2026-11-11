@@ -1,68 +1,72 @@
 #!/usr/bin/env python3
-"""Download base Clash Royale card icons used by the tracker.
+"""Replace card templates with RoyaleAPI's current cards-150 PNG collection.
 
-Images are sourced from RoyaleAPI's public cr-api-assets repository.
-Only base card icons matching the app's elixir_costs.json are downloaded;
-evolution/hero variants are excluded because this detector tracks card identity.
+RoyaleAPI granted reuse permission on X, provided the project credits them,
+does not claim the artwork, and does not use it maliciously.
 """
 import json
-import re
+import tempfile
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-ASSETS = ROOT / "app" / "src" / "main" / "assets"
-TEMPLATES = ASSETS / "templates"
+TEMPLATES = ROOT / "app" / "src" / "main" / "assets" / "templates"
 CARD_LIST_URL = (
     "https://api.github.com/repos/RoyaleAPI/cr-api-assets/contents/"
     "cards-150?ref=master"
 )
+HEADERS = {
+    "User-Agent": "ClashTracker-CardAssets/1.0",
+    "Accept": "application/vnd.github+json",
+}
 
-def slug(value):
-    return re.sub(r"[^a-z0-9]", "", value.lower())
+
+def fetch(url):
+    request = urllib.request.Request(url, headers=HEADERS)
+    with urllib.request.urlopen(request, timeout=45) as response:
+        return response.read()
+
 
 def main():
-    with (ASSETS / "elixir_costs.json").open(encoding="utf-8") as f:
-        cards = json.load(f)["cards"]
-    wanted = {slug(card["name"]): card["name"] for card in cards}
-
-    request = urllib.request.Request(
-        CARD_LIST_URL,
-        headers={"User-Agent": "ClashTracker-CardAssets/1.0",
-                 "Accept": "application/vnd.github+json"},
-    )
-    with urllib.request.urlopen(request, timeout=30) as response:
-        files = json.load(response)
+    files = json.loads(fetch(CARD_LIST_URL).decode("utf-8"))
+    pngs = [
+        item for item in files
+        if item.get("type") == "file"
+        and item.get("name", "").lower().endswith(".png")
+        and item.get("download_url")
+    ]
+    if not pngs:
+        raise SystemExit("RoyaleAPI returned no card PNG files; existing files were kept.")
 
     TEMPLATES.mkdir(parents=True, exist_ok=True)
-    downloaded = set()
-    for item in files:
-        if item.get("type") != "file" or not item.get("name", "").lower().endswith(".png"):
-            continue
-        filename = item["name"]
-        stem = filename[:-4]
-        key = slug(stem)
 
-        # Keep only exact base-card icons. This avoids replacing a base card
-        # template with its evolution or hero artwork.
-        if key not in wanted or key in downloaded:
-            continue
+    # Download and validate everything before removing any existing images.
+    with tempfile.TemporaryDirectory(dir=TEMPLATES.parent) as temp_dir:
+        temp = Path(temp_dir)
+        downloaded = []
+        for item in pngs:
+            data = fetch(item["download_url"])
+            if not data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+                raise SystemExit(f"Invalid PNG received for {item['name']}; existing files were kept.")
+            target = temp / item["name"]
+            target.write_bytes(data)
+            downloaded.append(target)
 
-        request = urllib.request.Request(
-            item["download_url"],
-            headers={"User-Agent": "ClashTracker-CardAssets/1.0"},
-        )
-        with urllib.request.urlopen(request, timeout=30) as response:
-            data = response.read()
-        (TEMPLATES / (stem + ".png")).write_bytes(data)
-        downloaded.add(key)
+        if len(downloaded) < 100:
+            raise SystemExit(
+                f"Only {len(downloaded)} PNGs downloaded; refusing to replace the current collection."
+            )
 
-    missing = sorted(set(wanted) - downloaded)
-    print(f"Downloaded {len(downloaded)} / {len(wanted)} base card icons.")
-    if missing:
-        print("Missing icon assets for: " + ", ".join(wanted[key] for key in missing))
-    if not downloaded:
-        raise SystemExit("No card icons downloaded; refusing to build without templates.")
+        # Replace the old collection only after all new files passed validation.
+        for old_file in TEMPLATES.glob("*.png"):
+            old_file.unlink()
+        for new_file in downloaded:
+            new_file.replace(TEMPLATES / new_file.name)
+
+    print(f"Replaced old card images with {len(downloaded)} RoyaleAPI PNGs.")
+    print("Evolution and Hero variants are included when present in cards-150.")
+    print("CardDetector will continue matching only filenames mapped to base card names.")
+
 
 if __name__ == "__main__":
     main()

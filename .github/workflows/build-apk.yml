@@ -26,16 +26,16 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Download card recognition templates
+      - name: Download and replace card PNG templates
         run: python3 .github/scripts/download_card_templates.py
 
-      - name: Commit downloaded card templates
+      - name: Commit replaced card templates
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add app/src/main/assets/templates/*.png
+          git add -A app/src/main/assets/templates/
           if ! git diff --cached --quiet; then
-            git commit -m "Add downloaded card icon templates"
+            git commit -m "Replace card templates with credited RoyaleAPI assets"
             git push
           fi
 

@@ -8,13 +8,20 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
+import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var statusText: TextView
+    private lateinit var sizeValue: TextView
+
+    private val prefs by lazy {
+        getSharedPreferences("overlay_settings", MODE_PRIVATE)
+    }
 
     private val projectionLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -39,7 +46,29 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         statusText = findViewById(R.id.statusText)
+        sizeValue = findViewById(R.id.sizeValue)
         val startButton = findViewById<Button>(R.id.startButton)
+        val sizeSeekBar = findViewById<SeekBar>(R.id.sizeSeekBar)
+        val transparentSwitch = findViewById<SwitchCompat>(R.id.transparentSwitch)
+
+        val savedSize = prefs.getInt("overlay_size", 100).coerceIn(70, 140)
+        sizeSeekBar.progress = savedSize - 70
+        updateSizeLabel(savedSize)
+        transparentSwitch.isChecked = prefs.getBoolean("transparent_background", true)
+
+        sizeSeekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val size = progress + 70
+                updateSizeLabel(size)
+                prefs.edit().putInt("overlay_size", size).apply()
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        transparentSwitch.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("transparent_background", checked).apply()
+        }
 
         startButton.setOnClickListener {
             if (!Settings.canDrawOverlays(this)) {
@@ -57,13 +86,16 @@ class MainActivity : AppCompatActivity() {
                 statusText.text =
                     "Find \"Clash Tracker\" in the list and enable usage access, " +
                     "then come back and tap the button again. This is what lets " +
-                    "the app tell when Clash Royale is actually open, so it never " +
-                    "runs anywhere else."
+                    "the app tell when Clash Royale is actually open."
                 return@setOnClickListener
             }
 
             requestScreenCapture()
         }
+    }
+
+    private fun updateSizeLabel(size: Int) {
+        sizeValue.text = "Overlay size: $size%"
     }
 
     private fun requestScreenCapture() {

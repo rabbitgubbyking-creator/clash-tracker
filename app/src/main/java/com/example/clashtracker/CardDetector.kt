@@ -11,15 +11,11 @@ import org.opencv.imgproc.Imgproc
  * Template-matches a captured region against reference card icons to figure
  * out which card the opponent just played.
  *
- * SETUP REQUIRED (not included — Supercell's card art isn't something I can
- * bundle for you): drop your own cropped card-icon screenshots into
- * app/src/main/assets/templates/<CardName>.png, one per card, cropped
- * consistently (same size/zoom) from the opponent's "just played" slot.
+ * Base card icons are downloaded into app/src/main/assets/templates by the
+ * build workflow. File slugs are mapped back to the canonical card names in
+ * CardDatabase so elixir and cycle tracking use the same names.
  *
- * This class only handles the matching logic — you still need to:
- *  1. Calibrate CAPTURE_REGION per your device's resolution/aspect ratio.
- *  2. Supply the template PNGs.
- *  3. Tune MATCH_THRESHOLD against false positives/negatives.
+ * CAPTURE_REGION still needs calibration for the device and game layout.
  */
 class CardDetector(private val context: Context) {
 
@@ -39,7 +35,11 @@ class CardDetector(private val context: Context) {
                 continue
             }
 
-            val cardName = fileName.substringBeforeLast(".")
+            val fileStem = fileName.substringBeforeLast(".")
+            val fileKey = normalizeName(fileStem)
+            val cardName = CardDatabase.allCardNames().firstOrNull {
+                normalizeName(it) == fileKey
+            } ?: continue
             context.assets.open("$templateDir/$fileName").use { stream ->
                 val bmp = android.graphics.BitmapFactory.decodeStream(stream)
                 if (bmp == null) return@use // defensively skip unreadable images
@@ -51,6 +51,9 @@ class CardDetector(private val context: Context) {
             }
         }
     }
+
+    private fun normalizeName(value: String): String =
+        value.lowercase().filter { it.isLetterOrDigit() }
 
     /**
      * Runs template matching for the given cropped region bitmap (the

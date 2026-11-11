@@ -1,7 +1,7 @@
 {
   "_meta": {
-    "source": "Updated against Clash Royale card list, November 2026",
-    "notes": "Battle cards only. Tower troops are selected before battle and excluded from cycle/elixir tracking. Evolutions and Heroes are forms of existing cards, not separate base-card entries. Mirror costs the last card played + 1, capped at 6; handle as a special case."
+    "source": "Cross-checked against Clash Royale card data, November 11, 2026",
+    "notes": "123 standard battle cards are included. Tower troops are listed separately because they are selected before battle and do not cost elixir. Evolutions and Heroes are variants of existing cards, not separate base cards. Mirror costs the last card played + 1, capped at 6; handle as a special case."
   },
   "cards": [
     {
@@ -484,7 +484,7 @@
     },
     {
       "name": "Barbarian Hut",
-      "elixir": 7,
+      "elixir": 6,
       "type": "building"
     },
     {
@@ -601,7 +601,7 @@
     },
     {
       "name": "Void",
-      "elixir": 3,
+      "elixir": 5,
       "type": "spell"
     },
     {

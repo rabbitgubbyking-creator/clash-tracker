@@ -50,13 +50,19 @@
         android:layout_height="wrap_content"
         android:textColor="#7CFC7C"
         android:textSize="11sp"
-        android:text="Likely next: --" />
+        android:lineSpacingExtra="2dp"
+        android:text="Next 5 (estimated): --" />
 
-    <View
+    <TextView
         android:id="@+id/dragHandle"
         android:layout_width="match_parent"
-        android:layout_height="12dp"
-        android:layout_marginTop="6dp"
+        android:layout_height="20dp"
+        android:layout_marginTop="7dp"
+        android:gravity="center"
+        android:text="DRAG"
+        android:textColor="@color/text_secondary"
+        android:textSize="9sp"
+        android:textStyle="bold"
         android:background="@color/surface_border" />
 
 </LinearLayout>

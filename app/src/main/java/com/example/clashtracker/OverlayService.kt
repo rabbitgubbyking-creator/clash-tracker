@@ -202,6 +202,11 @@ class OverlayService : Service() {
                 if (inGame) {
                     if (!matchStarted) {
                         elixirTracker.startMatch()
+                        cycleTracker.reset()
+                        candidateCard = null
+                        candidateFrames = 0
+                        latchedCard = null
+                        clearFrames = 0
                         matchStarted = true
                     } else {
                         elixirTracker.resume()

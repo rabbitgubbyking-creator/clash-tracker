@@ -49,6 +49,16 @@ class OverlayService : Service() {
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
     private var lastProcessedMs = 0L
+    private var matchStarted = false
+    private var candidateCard: String? = null
+    private var candidateFrames = 0
+    private var latchedCard: String? = null
+    private var clearFrames = 0
+
+    companion object DetectionSettings {
+        const val REQUIRED_STABLE_FRAMES = 2
+        const val REQUIRED_CLEAR_FRAMES = 2
+    }
     private var overlayLocked = true
 
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -70,7 +80,6 @@ class OverlayService : Service() {
 
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         createOverlayView()
-        elixirTracker.startMatch()
         startUiTickLoop()
     }
 
@@ -158,8 +167,32 @@ class OverlayService : Service() {
     }
 
     private fun processFrame(region: Bitmap) {
-        val detection = cardDetector.detect(region) ?: return
+        val detection = cardDetector.detect(region)
+        if (detection == null) {
+            candidateCard = null
+            candidateFrames = 0
+            clearFrames++
+            if (clearFrames >= REQUIRED_CLEAR_FRAMES) {
+                latchedCard = null
+            }
+            return
+        }
+
+        clearFrames = 0
         val (cardName, confidence) = detection
+
+        if (candidateCard == cardName) {
+            candidateFrames++
+        } else {
+            candidateCard = cardName
+            candidateFrames = 1
+        }
+
+        // Require the same card in consecutive frames and only count it once
+        // until the capture region clears or changes to another card.
+        if (candidateFrames < REQUIRED_STABLE_FRAMES || latchedCard == cardName) return
+
+        latchedCard = cardName
         elixirTracker.onCardPlayed(cardName, confidence)
         cycleTracker.onCardPlayed(cardName)
     }
@@ -169,9 +202,20 @@ class OverlayService : Service() {
             override fun run() {
                 val inGame = ForegroundAppChecker.isClashRoyaleForeground(this@OverlayService)
                 if (inGame) {
+                    if (!matchStarted) {
+                        elixirTracker.startMatch()
+                        matchStarted = true
+                    } else {
+                        elixirTracker.resume()
+                    }
                     elixirTracker.tick()
                     updateOverlayText()
                 } else {
+                    elixirTracker.pause()
+                    candidateCard = null
+                    candidateFrames = 0
+                    latchedCard = null
+                    clearFrames = 0
                     showPausedText()
                 }
                 uiHandler.postDelayed(this, UI_TICK_MS)

@@ -46,7 +46,7 @@ def main():
         downloaded = []
         for item in pngs:
             data = fetch(item["download_url"])
-            if not data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+            if not data.startswith(b"\x89PNG\r\n\x1a\n"):
                 raise SystemExit(f"Invalid PNG received for {item['name']}; existing files were kept.")
             target = temp / item["name"]
             target.write_bytes(data)

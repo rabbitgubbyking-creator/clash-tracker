@@ -23,6 +23,9 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Download card recognition templates
+        run: python3 .github/scripts/download_card_templates.py
+
       - name: Build debug APK
         run: gradle assembleDebug
 

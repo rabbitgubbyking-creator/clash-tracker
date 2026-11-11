@@ -35,6 +35,8 @@ class OverlayService : Service() {
 
         const val PROCESS_INTERVAL_MS = 350L
         const val UI_TICK_MS = 250L
+        const val REQUIRED_STABLE_FRAMES = 2
+        const val REQUIRED_CLEAR_FRAMES = 2
     }
 
     private lateinit var windowManager: WindowManager
@@ -55,10 +57,6 @@ class OverlayService : Service() {
     private var latchedCard: String? = null
     private var clearFrames = 0
 
-    companion object DetectionSettings {
-        const val REQUIRED_STABLE_FRAMES = 2
-        const val REQUIRED_CLEAR_FRAMES = 2
-    }
     private var overlayLocked = true
 
     private val uiHandler = Handler(Looper.getMainLooper())

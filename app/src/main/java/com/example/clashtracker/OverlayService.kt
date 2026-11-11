@@ -57,8 +57,6 @@ class OverlayService : Service() {
     private var latchedCard: String? = null
     private var clearFrames = 0
 
-    private var overlayLocked = true
-
     private val uiHandler = Handler(Looper.getMainLooper())
 
     private val elixirTracker = ElixirTracker()
@@ -232,7 +230,8 @@ class OverlayService : Service() {
         val last4 = cycleTracker.lastFour()
         lastPlayedText.text = "Last 4: ${if (last4.isEmpty()) "--" else last4.joinToString(", ")}"
         val next = cycleTracker.likelyNext()
-        predictedText.text = "Likely next: ${if (next.isEmpty()) "--" else next.joinToString(", ")}"
+        val nextFive = next.take(5)
+        predictedText.text = "Next 5 (est.): ${if (nextFive.isEmpty()) "--" else nextFive.joinToString(", ")}"
     }
 
     private fun showPausedText() {
@@ -251,6 +250,14 @@ class OverlayService : Service() {
         lastPlayedText = overlayView.findViewById(R.id.lastPlayedText)
         predictedText = overlayView.findViewById(R.id.predictedText)
 
+        val preferences = getSharedPreferences("overlay_settings", Context.MODE_PRIVATE)
+        val sizePercent = preferences.getInt("overlay_size", 100).coerceIn(70, 140)
+        val transparentBackground = preferences.getBoolean("transparent_background", true)
+        val sizeScale = sizePercent / 100f
+        overlayView.scaleX = sizeScale
+        overlayView.scaleY = sizeScale
+        overlayView.background?.alpha = if (transparentBackground) 150 else 235
+
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         else
@@ -260,8 +267,8 @@ class OverlayService : Service() {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType,
-            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         )
@@ -280,16 +287,7 @@ class OverlayService : Service() {
         var touchX = 0f
         var touchY = 0f
 
-        handle.setOnLongClickListener {
-            overlayLocked = false
-            overlayParams.flags = overlayParams.flags and
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-            windowManager.updateViewLayout(overlayView, overlayParams)
-            true
-        }
-
         handle.setOnTouchListener { _, event ->
-            if (overlayLocked) return@setOnTouchListener false
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     initialX = overlayParams.x
@@ -304,13 +302,7 @@ class OverlayService : Service() {
                     windowManager.updateViewLayout(overlayView, overlayParams)
                     true
                 }
-                MotionEvent.ACTION_UP -> {
-                    overlayLocked = true
-                    overlayParams.flags = overlayParams.flags or
-                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                    windowManager.updateViewLayout(overlayView, overlayParams)
-                    true
-                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
                 else -> false
             }
         }

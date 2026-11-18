@@ -25,6 +25,7 @@ class ElixirTracker {
     fun startMatch() {
         elixir = 5.0
         lastCardCost = 0
+        doubleElixir = false
         lastUpdateMs = SystemClock.elapsedRealtime()
         running = true
         started = true

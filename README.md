@@ -1,10 +1,19 @@
 # Clash Tracker for Android
 
-A small Android floating panel for manually logging opponent cards and estimating their elixir and card cycle.
+Clash Tracker is an Android companion app with a manual card/elixir tracker and a match screen recorder.
 
-## What it does
+## Match recording
 
-- Floating panel that can stay above other apps, including fullscreen apps, after Android overlay access is granted.
+- Tap **Record Match** in the app.
+- Approve Android's screen-capture prompt. Android shows its own recording indicator and a persistent notification while recording.
+- Play your match normally.
+- Stop from the app or from the recording notification.
+- Recordings are saved as MP4 videos in **Movies/Clash Tracker** and can be opened with **Open Last Recording**.
+- The recorder captures screen video only. It does not request microphone access or record game audio.
+
+## Manual tracker
+
+- Floating panel that can stay above other apps after Android overlay access is granted.
 - Tap the card the opponent plays to add it to match history.
 - Estimate opponent elixir from a starting value of 5, normal regeneration (1 elixir per 2.8 seconds), and manually selected double elixir (1 per 1.4 seconds).
 - Track the most recent four plays and identify the card that has returned after four later cards have been played.
@@ -13,9 +22,10 @@ A small Android floating panel for manually logging opponent cards and estimatin
 
 ## Important limitations
 
-- This build is manual-only. It does not capture the screen, inspect game memory, use accessibility services, inject code, or automate gameplay.
-- Elixir is an estimate. It can be wrong if a play is missed, the match starts at a different elixir amount, or the elixir rate is not set correctly. Use the correction buttons when needed.
+- Recording is implemented, but automatic card recognition, opponent-hand detection, and automatic elixir calculation from video are not implemented yet. The saved video is currently available for playback and later replay-analysis development.
+- Elixir estimates in the manual tracker can be wrong if a play is missed, the match starts at a different elixir amount, or the elixir rate is not set correctly.
 - The card list and costs are stored locally in app/src/main/assets/elixir_costs.json; check that data against the current game version.
+- This app does not inspect game memory, inject code, or automate gameplay.
 
 ## Supercell rules notice
 
@@ -35,4 +45,4 @@ GitHub Actions builds a debug APK on every push to main and uploads it as an Act
 4. Extract the artifact ZIP if you used the Actions artifact.
 5. Install the APK on Android.
 
-Android 8.0 or later is required. On first use, tap Start Floating Menu and allow Display over other apps in Android Settings. No screen-capture or usage-access permission is requested.
+Android 8.0 or later is required. Android asks for screen-capture approval each time a recording begins. The optional floating menu separately requires the Display over other apps permission.

@@ -5,7 +5,7 @@
     android:orientation="vertical"
     android:gravity="center"
     android:background="@color/background_dark"
-    android:padding="32dp">
+    android:padding="28dp">
 
     <View
         android:layout_width="72dp"
@@ -21,33 +21,52 @@
         android:textSize="26sp"
         android:textStyle="bold"
         android:letterSpacing="0.08"
-        android:layout_marginBottom="4dp" />
+        android:layout_marginBottom="5dp" />
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Opponent elixir &amp; cycle estimator"
+        android:text="Manual opponent card and elixir tracker"
         android:textColor="@color/text_secondary"
         android:textSize="13sp"
-        android:layout_marginBottom="36dp" />
+        android:gravity="center"
+        android:layout_marginBottom="22dp" />
 
     <TextView
         android:id="@+id/statusText"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:textColor="@color/text_secondary"
         android:textSize="14sp"
+        android:gravity="center"
         android:layout_marginBottom="20dp"
-        android:text="Not running" />
+        android:text="Overlay not running" />
 
     <Button
         android:id="@+id/startButton"
         android:layout_width="match_parent"
         android:layout_height="52dp"
-        android:text="GRANT PERMISSIONS AND START OVERLAY"
+        android:text="START FLOATING MENU"
         android:textColor="@color/text_primary"
         android:textSize="13sp"
         android:textStyle="bold"
         android:background="@drawable/button_primary" />
 
+    <Button
+        android:id="@+id/stopButton"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="10dp"
+        android:text="STOP FLOATING MENU"
+        android:textColor="@color/text_secondary"
+        android:textSize="12sp" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="22dp"
+        android:text="No screen recording or automatic game reading. Tap cards manually. Live use of third-party game tools may be restricted by Supercell."
+        android:textColor="@color/text_secondary"
+        android:textSize="11sp"
+        android:gravity="center" />
 </LinearLayout>

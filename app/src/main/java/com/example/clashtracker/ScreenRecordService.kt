@@ -212,17 +212,19 @@ class ScreenRecordService : Service() {
                 }
             }
         } finally {
+            val finishedUri = outputUri
+            val finishedFile = legacyOutputFile
             releaseRecordingResources(deleteIncomplete = !saved)
             val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                 .putBoolean("active", false)
-            if (saved && outputUri != null) {
+            if (saved && finishedUri != null) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val values = ContentValues().apply {
                         put(MediaStore.Video.Media.IS_PENDING, 0)
                     }
-                    contentResolver.update(outputUri!!, values, null, null)
+                    contentResolver.update(finishedUri, values, null, null)
                 } else {
-                    legacyOutputFile?.let { file ->
+                    finishedFile?.let { file ->
                         android.media.MediaScannerConnection.scanFile(
                             this,
                             arrayOf(file.absolutePath),
@@ -231,7 +233,7 @@ class ScreenRecordService : Service() {
                         )
                     }
                 }
-                prefs.putString("last_uri", outputUri.toString())
+                prefs.putString("last_uri", finishedUri.toString())
                     .remove("last_error")
             } else {
                 prefs.putString("last_error", "The recording was too short or could not be saved. Try again.")

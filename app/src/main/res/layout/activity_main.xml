@@ -91,7 +91,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="18dp"
-        android:text="Android asks for screen-recording approval each time. Recordings are saved in Movies/Clash Tracker. Automatic card recognition is not included yet."
+        android:text="Android asks for screen-recording approval each time. Silent screen videos are saved in Movies/Clash Tracker. Automatic card recognition is not included yet."
         android:textColor="@color/text_secondary"
         android:textSize="11sp"
         android:gravity="center" />

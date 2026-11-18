@@ -1,344 +1,464 @@
 package com.example.clashtracker
 
-import android.app.*
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.Rect
-import android.hardware.display.VirtualDisplay
-import android.media.ImageReader
-import android.media.projection.MediaProjection
-import android.media.projection.MediaProjectionManager
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.util.DisplayMetrics
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
-import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
-import org.opencv.android.OpenCVLoader
+import java.util.Locale
 
 class OverlayService : Service() {
-
     companion object {
-        const val EXTRA_RESULT_CODE = "result_code"
-        const val EXTRA_RESULT_DATA = "result_data"
-        const val NOTIFICATION_CHANNEL_ID = "clash_tracker_channel"
-        const val NOTIFICATION_ID = 1001
-
-        val CAPTURE_REGION = Rect(400, 600, 700, 900)
-
-        const val PROCESS_INTERVAL_MS = 350L
-        const val UI_TICK_MS = 250L
-        const val REQUIRED_STABLE_FRAMES = 2
-        const val REQUIRED_CLEAR_FRAMES = 2
+        private const val CHANNEL_ID = "clash_tracker_manual"
+        private const val NOTIFICATION_ID = 2041
     }
 
     private lateinit var windowManager: WindowManager
-    private lateinit var overlayView: View
-    private lateinit var elixirText: TextView
-    private lateinit var confidenceText: TextView
-    private lateinit var lastPlayedText: TextView
-    private lateinit var predictedText: TextView
+    private lateinit var overlayRoot: LinearLayout
+    private lateinit var panelBody: LinearLayout
     private lateinit var overlayParams: WindowManager.LayoutParams
+    private lateinit var elixirLabel: TextView
+    private lateinit var compactElixirLabel: TextView
+    private lateinit var cycleLabel: TextView
+    private lateinit var returnedCardLabel: TextView
+    private lateinit var deckLabel: TextView
+    private lateinit var statusLabel: TextView
+    private lateinit var cardRows: LinearLayout
+    private lateinit var startPauseButton: Button
+    private lateinit var doubleButton: Button
 
-    private var mediaProjection: MediaProjection? = null
-    private var virtualDisplay: VirtualDisplay? = null
-    private var imageReader: ImageReader? = null
-    private var lastProcessedMs = 0L
-    private var matchStarted = false
-    private var candidateCard: String? = null
-    private var candidateFrames = 0
-    private var latchedCard: String? = null
-    private var clearFrames = 0
-
-    private var overlayLocked = true
-
-    private val uiHandler = Handler(Looper.getMainLooper())
-
+    private val handler = Handler(Looper.getMainLooper())
     private val elixirTracker = ElixirTracker()
     private val cycleTracker = CycleTracker()
-    private lateinit var cardDetector: CardDetector
+    private val paidCosts = mutableListOf<Int?>()
+    private val previousCardCosts = mutableListOf<Int>()
+    private var collapsed = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
-        if (!OpenCVLoader.initLocal()) {
-            // OpenCV failed to load — detection will no-op.
-        }
         CardDatabase.load(this)
-        cardDetector = CardDetector(this)
-        cardDetector.loadTemplates()
-
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        createOverlayView()
-        startUiTickLoop()
+        createNotificationChannel()
+        createOverlay()
+        startUiLoop()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
-
-        val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
-        val resultData: Intent? = intent?.getParcelableExtra(EXTRA_RESULT_DATA)
-
-        if (resultCode == Activity.RESULT_OK && resultData != null) {
-            val projectionManager =
-                getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            mediaProjection = projectionManager.getMediaProjection(resultCode, resultData)
-            startCapture()
-        }
-
         return START_STICKY
     }
 
-    private fun startCapture() {
-        val metrics = DisplayMetrics()
-        windowManager.defaultDisplay.getRealMetrics(metrics)
-        val width = metrics.widthPixels
-        val height = metrics.heightPixels
-        val density = metrics.densityDpi
+    private fun createOverlay() {
+        overlayRoot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(9), dp(10), dp(10))
+            background = rounded(Color.argb(242, 20, 24, 32), dp(16))
+        }
 
-        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
 
-        virtualDisplay = mediaProjection?.createVirtualDisplay(
-            "ClashTrackerCapture",
-            width, height, density,
-            android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            imageReader?.surface, null, null
-        )
+        val title = TextView(this).apply {
+            text = "CLASH TRACKER"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(dp(2), dp(7), dp(5), dp(7))
+        }
+        header.addView(title, LinearLayout.LayoutParams(0, dp(38), 1f))
 
-        imageReader?.setOnImageAvailableListener({ reader ->
-            // Gate everything on Clash Royale actually being the foreground
-            // app — if it isn't, drop the frame without running detection.
-            if (!ForegroundAppChecker.isClashRoyaleForeground(this)) {
-                reader.acquireLatestImage()?.close()
-                return@setOnImageAvailableListener
+        compactElixirLabel = TextView(this).apply {
+            text = "5.0"
+            setTextColor(Color.rgb(255, 190, 95))
+            textSize = 13f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(dp(3), 0, dp(6), 0)
+        }
+        header.addView(compactElixirLabel)
+
+        val collapseButton = smallButton("−")
+        header.addView(collapseButton, LinearLayout.LayoutParams(dp(34), dp(34)))
+        collapseButton.setOnClickListener { setCollapsed(!collapsed, collapseButton) }
+
+        val closeButton = smallButton("×")
+        header.addView(closeButton, LinearLayout.LayoutParams(dp(34), dp(34)))
+        closeButton.setOnClickListener { stopSelf() }
+
+        title.setOnTouchListener(object : View.OnTouchListener {
+            private var startX = 0
+            private var startY = 0
+            private var touchX = 0f
+            private var touchY = 0f
+            override fun onTouch(view: View, event: MotionEvent): Boolean {
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startX = overlayParams.x
+                        startY = overlayParams.y
+                        touchX = event.rawX
+                        touchY = event.rawY
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        overlayParams.x = (startX - (event.rawX - touchX).toInt()).coerceAtLeast(0)
+                        overlayParams.y = (startY + (event.rawY - touchY).toInt()).coerceAtLeast(0)
+                        windowManager.updateViewLayout(overlayRoot, overlayParams)
+                        return true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> return true
+                }
+                return false
             }
+        })
 
-            val now = System.currentTimeMillis()
-            if (now - lastProcessedMs < PROCESS_INTERVAL_MS) {
-                reader.acquireLatestImage()?.close()
-                return@setOnImageAvailableListener
-            }
-            lastProcessedMs = now
+        overlayRoot.addView(header)
+        panelBody = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4), 0, 0)
+        }
 
-            val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
-            try {
-                val bitmap = imageToBitmap(image, width, height)
-                val cropped = cropSafe(bitmap, CAPTURE_REGION)
-                processFrame(cropped)
-            } finally {
-                image.close()
+        elixirLabel = label("OPPONENT ELIXIR  5.0 / 10", 15f, Color.rgb(255, 190, 95), true)
+        panelBody.addView(elixirLabel)
+
+        val matchRow = horizontalRow()
+        startPauseButton = actionButton("START MATCH")
+        matchRow.addView(startPauseButton, weightedButtonParams())
+        startPauseButton.setOnClickListener { toggleMatchClock() }
+
+        doubleButton = actionButton("1×")
+        matchRow.addView(doubleButton, weightedButtonParams())
+        doubleButton.setOnClickListener {
+            elixirTracker.setDoubleElixir(!elixirTracker.isDoubleElixir())
+            updateStats()
+        }
+        panelBody.addView(matchRow)
+
+        val correctionRow = horizontalRow()
+        val minusButton = actionButton("− 0.5")
+        minusButton.setOnClickListener {
+            elixirTracker.adjust(-0.5)
+            updateStats()
+        }
+        correctionRow.addView(minusButton, weightedButtonParams())
+
+        val plusButton = actionButton("+ 0.5")
+        plusButton.setOnClickListener {
+            elixirTracker.adjust(0.5)
+            updateStats()
+        }
+        correctionRow.addView(plusButton, weightedButtonParams())
+
+        val undoButton = actionButton("UNDO")
+        undoButton.setOnClickListener { undoLastCard() }
+        correctionRow.addView(undoButton, weightedButtonParams())
+
+        val resetButton = actionButton("RESET")
+        resetButton.setOnClickListener { resetMatch() }
+        correctionRow.addView(resetButton, weightedButtonParams())
+        panelBody.addView(correctionRow)
+
+        cycleLabel = label("Recent plays: —", 11f, Color.WHITE, false)
+        cycleLabel.setPadding(0, dp(7), 0, dp(1))
+        panelBody.addView(cycleLabel)
+
+        returnedCardLabel = label("Back in hand: waiting for 5 plays", 11f, Color.rgb(155, 225, 165), false)
+        panelBody.addView(returnedCardLabel)
+
+        deckLabel = label("Cards seen: 0 / 8", 10f, Color.LTGRAY, false)
+        panelBody.addView(deckLabel)
+
+        statusLabel = label("Tap a card below when your opponent plays it.", 10f, Color.LTGRAY, false)
+        statusLabel.setPadding(0, dp(5), 0, dp(4))
+        panelBody.addView(statusLabel)
+
+        val searchInput = EditText(this).apply {
+            hint = "Search cards"
+            setHintTextColor(Color.LTGRAY)
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            setSingleLine(true)
+            background = rounded(Color.rgb(40, 46, 58), dp(9))
+            setPadding(dp(10), 0, dp(10), 0)
+        }
+        panelBody.addView(searchInput, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(42)
+        ))
+
+        val cardScroll = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
+        cardRows = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4), 0, 0)
+        }
+        cardScroll.addView(cardRows)
+        panelBody.addView(cardScroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(195)
+        ))
+
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                refreshCardRows(s?.toString().orEmpty())
             }
-        }, uiHandler)
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+
+        overlayRoot.addView(panelBody)
+        overlayParams = WindowManager.LayoutParams(
+            dp(286),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = dp(10)
+            y = dp(115)
+        }
+        windowManager.addView(overlayRoot, overlayParams)
+        refreshCardRows("")
+        updateStats()
     }
 
-    private fun imageToBitmap(image: android.media.Image, width: Int, height: Int): Bitmap {
-        val plane = image.planes[0]
-        val buffer = plane.buffer
-        val pixelStride = plane.pixelStride
-        val rowStride = plane.rowStride
-        val rowPadding = rowStride - pixelStride * width
-
-        val bitmap = Bitmap.createBitmap(
-            width + rowPadding / pixelStride, height, Bitmap.Config.ARGB_8888
-        )
-        bitmap.copyPixelsFromBuffer(buffer)
-        return bitmap
+    private fun toggleMatchClock() {
+        when {
+            !elixirTracker.hasStarted() -> elixirTracker.startMatch()
+            elixirTracker.isRunning() -> elixirTracker.pause()
+            else -> elixirTracker.resume()
+        }
+        updateStats()
     }
 
-    private fun cropSafe(bitmap: Bitmap, rect: Rect): Bitmap {
-        val safeRect = Rect(
-            rect.left.coerceIn(0, bitmap.width - 1),
-            rect.top.coerceIn(0, bitmap.height - 1),
-            rect.right.coerceIn(1, bitmap.width),
-            rect.bottom.coerceIn(1, bitmap.height)
-        )
-        return Bitmap.createBitmap(bitmap, safeRect.left, safeRect.top, safeRect.width(), safeRect.height())
+    private fun resetMatch() {
+        elixirTracker.startMatch()
+        cycleTracker.clear()
+        paidCosts.clear()
+        previousCardCosts.clear()
+        statusLabel.text = "New match started. Opponent elixir set to 5."
+        updateStats()
     }
 
-    private fun processFrame(region: Bitmap) {
-        val detection = cardDetector.detect(region)
-        if (detection == null) {
-            candidateCard = null
-            candidateFrames = 0
-            clearFrames++
-            if (clearFrames >= REQUIRED_CLEAR_FRAMES) {
-                latchedCard = null
-            }
+    private fun recordCard(cardName: String) {
+        previousCardCosts.add(elixirTracker.lastCardCost())
+        val cost = elixirTracker.onCardPlayed(cardName)
+        paidCosts.add(cost)
+        cycleTracker.onCardPlayed(cardName)
+        statusLabel.text = if (cost == null) {
+            "Logged " + cardName + ". Mirror cost is unknown until a card is recorded."
+        } else {
+            "Logged " + cardName + "  (−" + cost + " elixir)"
+        }
+        updateStats()
+    }
+
+    private fun undoLastCard() {
+        val removed = cycleTracker.undoLastPlay()
+        if (removed == null) {
+            statusLabel.text = "No card to undo."
             return
         }
-
-        clearFrames = 0
-        val (cardName, confidence) = detection
-
-        if (candidateCard == cardName) {
-            candidateFrames++
-        } else {
-            candidateCard = cardName
-            candidateFrames = 1
-        }
-
-        // Require the same card in consecutive frames and only count it once
-        // until the capture region clears or changes to another card.
-        if (candidateFrames < REQUIRED_STABLE_FRAMES || latchedCard == cardName) return
-
-        latchedCard = cardName
-        elixirTracker.onCardPlayed(cardName, confidence)
-        cycleTracker.onCardPlayed(cardName)
+        val cost = if (paidCosts.isNotEmpty()) paidCosts.removeAt(paidCosts.lastIndex) else null
+        val previousCost = if (previousCardCosts.isNotEmpty()) {
+            previousCardCosts.removeAt(previousCardCosts.lastIndex)
+        } else 0
+        if (cost != null) elixirTracker.adjust(cost.toDouble())
+        elixirTracker.restoreLastCardCost(previousCost)
+        statusLabel.text = "Removed " + removed + " from the log."
+        updateStats()
     }
 
-    private fun startUiTickLoop() {
-        uiHandler.post(object : Runnable {
+    private fun refreshCardRows(query: String) {
+        cardRows.removeAllViews()
+        val names = CardDatabase.allCardNames().filter { it.contains(query, ignoreCase = true) }
+        var row: LinearLayout? = null
+
+        for ((index, name) in names.withIndex()) {
+            if (index % 2 == 0) {
+                row = horizontalRow()
+                cardRows.addView(row)
+            }
+            val costText = if (name == "Mirror") "variable" else {
+                (CardDatabase.costOf(name)?.toString() ?: "?") + " elixir"
+            }
+            val cardView = TextView(this).apply {
+                text = name + "\n" + costText
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                textSize = 10f
+                setPadding(dp(3), dp(4), dp(3), dp(4))
+                background = rounded(Color.rgb(43, 50, 63), dp(8))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { recordCard(name) }
+            }
+            row?.addView(cardView, weightedButtonParams(dp(46)))
+        }
+
+        if (names.isEmpty()) {
+            cardRows.addView(label("No matching card.", 11f, Color.LTGRAY, false))
+        }
+    }
+
+    private fun updateStats() {
+        val estimate = String.format(Locale.US, "%.1f", elixirTracker.currentEstimate())
+        elixirLabel.text = "OPPONENT ELIXIR  " + estimate + " / 10"
+        compactElixirLabel.text = estimate
+
+        val recent = cycleTracker.recentPlays()
+        cycleLabel.text = "Recent plays: " + if (recent.isEmpty()) "—" else recent.joinToString("  ›  ")
+
+        val returned = cycleTracker.cardBackInHandNow()
+        returnedCardLabel.text = if (returned == null) {
+            "Back in hand: waiting for 5 plays"
+        } else {
+            "Back in hand: " + returned
+        }
+
+        deckLabel.text = "Cards seen: " + cycleTracker.knownCards().size + " / 8"
+        startPauseButton.text = when {
+            !elixirTracker.hasStarted() -> "START MATCH"
+            elixirTracker.isRunning() -> "PAUSE"
+            else -> "RESUME"
+        }
+        doubleButton.text = if (elixirTracker.isDoubleElixir()) "2× ON" else "1×"
+        doubleButton.setTextColor(
+            if (elixirTracker.isDoubleElixir()) Color.rgb(160, 235, 170) else Color.WHITE
+        )
+    }
+
+    private fun startUiLoop() {
+        handler.post(object : Runnable {
             override fun run() {
-                val inGame = ForegroundAppChecker.isClashRoyaleForeground(this@OverlayService)
-                if (inGame) {
-                    if (!matchStarted) {
-                        elixirTracker.startMatch()
-                        matchStarted = true
-                    } else {
-                        elixirTracker.resume()
-                    }
-                    elixirTracker.tick()
-                    updateOverlayText()
-                } else {
-                    elixirTracker.pause()
-                    candidateCard = null
-                    candidateFrames = 0
-                    latchedCard = null
-                    clearFrames = 0
-                    showPausedText()
-                }
-                uiHandler.postDelayed(this, UI_TICK_MS)
+                if (elixirTracker.hasStarted() && elixirTracker.isRunning()) updateStats()
+                handler.postDelayed(this, 500L)
             }
         })
     }
 
-    private fun updateOverlayText() {
-        elixirText.text = "Elixir (est.): %.1f".format(elixirTracker.currentEstimate())
-        confidenceText.text = "Confidence: %.0f%%".format(elixirTracker.confidence * 100)
-        val last4 = cycleTracker.lastFour()
-        lastPlayedText.text = "Last 4: ${if (last4.isEmpty()) "--" else last4.joinToString(", ")}"
-        val next = cycleTracker.likelyNext()
-        predictedText.text = "Likely next: ${if (next.isEmpty()) "--" else next.joinToString(", ")}"
+    private fun setCollapsed(value: Boolean, button: TextView) {
+        collapsed = value
+        panelBody.visibility = if (collapsed) View.GONE else View.VISIBLE
+        button.text = if (collapsed) "+" else "−"
+        overlayParams.width = if (collapsed) dp(154) else dp(286)
+        windowManager.updateViewLayout(overlayRoot, overlayParams)
     }
 
-    private fun showPausedText() {
-        elixirText.text = "Paused — waiting for Clash Royale"
-        confidenceText.text = ""
-        lastPlayedText.text = ""
-        predictedText.text = ""
-    }
-
-    private fun createOverlayView() {
-        val inflater = LayoutInflater.from(this)
-        overlayView = inflater.inflate(R.layout.overlay_layout, null)
-
-        elixirText = overlayView.findViewById(R.id.elixirText)
-        confidenceText = overlayView.findViewById(R.id.confidenceText)
-        lastPlayedText = overlayView.findViewById(R.id.lastPlayedText)
-        predictedText = overlayView.findViewById(R.id.predictedText)
-
-        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        else
-            WindowManager.LayoutParams.TYPE_PHONE
-
-        overlayParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            overlayType,
-            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT
-        )
-        overlayParams.gravity = Gravity.TOP or Gravity.START
-        overlayParams.x = 24
-        overlayParams.y = 80
-
-        setupDragHandle()
-        windowManager.addView(overlayView, overlayParams)
-    }
-
-    private fun setupDragHandle() {
-        val handle = overlayView.findViewById<View>(R.id.dragHandle)
-        var initialX = 0
-        var initialY = 0
-        var touchX = 0f
-        var touchY = 0f
-
-        handle.setOnLongClickListener {
-            overlayLocked = false
-            overlayParams.flags = overlayParams.flags and
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-            windowManager.updateViewLayout(overlayView, overlayParams)
-            true
-        }
-
-        handle.setOnTouchListener { _, event ->
-            if (overlayLocked) return@setOnTouchListener false
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    initialX = overlayParams.x
-                    initialY = overlayParams.y
-                    touchX = event.rawX
-                    touchY = event.rawY
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    overlayParams.x = initialX + (event.rawX - touchX).toInt()
-                    overlayParams.y = initialY + (event.rawY - touchY).toInt()
-                    windowManager.updateViewLayout(overlayView, overlayParams)
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    overlayLocked = true
-                    overlayParams.flags = overlayParams.flags or
-                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                    windowManager.updateViewLayout(overlayView, overlayParams)
-                    true
-                }
-                else -> false
-            }
+    private fun label(textValue: String, size: Float, color: Int, bold: Boolean): TextView {
+        return TextView(this).apply {
+            text = textValue
+            textSize = size
+            setTextColor(color)
+            if (bold) setTypeface(null, android.graphics.Typeface.BOLD)
         }
     }
+
+    private fun horizontalRow(): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+    }
+
+    private fun weightedButtonParams(height: Int = dp(38)): LinearLayout.LayoutParams {
+        return LinearLayout.LayoutParams(0, height, 1f).apply {
+            setMargins(dp(2), dp(3), dp(2), dp(3))
+        }
+    }
+
+    private fun actionButton(textValue: String): Button {
+        return Button(this).apply {
+            text = textValue
+            textSize = 10f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = rounded(Color.rgb(54, 63, 79), dp(8))
+            minHeight = dp(34)
+            minimumHeight = dp(34)
+            stateListAnimator = null
+            setPadding(dp(2), 0, dp(2), 0)
+        }
+    }
+
+    private fun smallButton(textValue: String): TextView {
+        return TextView(this).apply {
+            text = textValue
+            gravity = Gravity.CENTER
+            textSize = 19f
+            setTextColor(Color.WHITE)
+            background = rounded(Color.rgb(54, 63, 79), dp(8))
+            isClickable = true
+            isFocusable = true
+        }
+    }
+
+    private fun rounded(color: Int, radius: Int): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = radius.toFloat()
+        }
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
-                NOTIFICATION_CHANNEL_ID,
-                getString(R.string.notification_channel_name),
+                CHANNEL_ID,
+                "Clash Tracker overlay",
                 NotificationManager.IMPORTANCE_LOW
             )
-            val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(channel)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
 
     private fun buildNotification(): Notification {
-        return Notification.Builder(this, NOTIFICATION_CHANNEL_ID)
-            .setContentTitle(getString(R.string.app_name))
-            .setContentText(getString(R.string.notification_text))
-            .setSmallIcon(android.R.drawable.ic_menu_compass)
-            .build()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+                .setContentTitle("Clash Tracker")
+                .setContentText("Manual overlay is active")
+                .setSmallIcon(android.R.drawable.ic_menu_info_details)
+                .build()
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+                .setContentTitle("Clash Tracker")
+                .setContentText("Manual overlay is active")
+                .setSmallIcon(android.R.drawable.ic_menu_info_details)
+                .build()
+        }
     }
 
     override fun onDestroy() {
-        super.onDestroy()
-        virtualDisplay?.release()
-        imageReader?.close()
-        mediaProjection?.stop()
-        if (::overlayView.isInitialized) {
-            windowManager.removeView(overlayView)
+        handler.removeCallbacksAndMessages(null)
+        if (::overlayRoot.isInitialized) {
+            windowManager.removeView(overlayRoot)
         }
-        uiHandler.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
 }

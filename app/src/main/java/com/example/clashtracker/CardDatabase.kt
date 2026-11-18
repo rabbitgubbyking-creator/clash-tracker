@@ -3,15 +3,9 @@ package com.example.clashtracker
 import android.content.Context
 import org.json.JSONObject
 
-/**
- * Loads card elixir costs from assets/elixir_costs.json.
- * "Mirror" is variable-cost (last card played + 1, capped at 6) and is
- * exposed separately so callers handle it explicitly rather than trusting
- * a fixed lookup value.
- */
 object CardDatabase {
-
     private var costs: Map<String, Int> = emptyMap()
+    private var names: List<String> = emptyList()
     var loaded = false
         private set
 
@@ -20,23 +14,23 @@ object CardDatabase {
         val json = context.assets.open("elixir_costs.json")
             .bufferedReader()
             .use { it.readText() }
+        val cards = JSONObject(json).getJSONArray("cards")
+        val costMap = mutableMapOf<String, Int>()
+        val cardNames = mutableListOf<String>()
 
-        val root = JSONObject(json)
-        val cardsArray = root.getJSONArray("cards")
-        val map = mutableMapOf<String, Int>()
-
-        for (i in 0 until cardsArray.length()) {
-            val card = cardsArray.getJSONObject(i)
+        for (index in 0 until cards.length()) {
+            val card = cards.getJSONObject(index)
             val name = card.getString("name")
-            if (card.isNull("elixir")) continue // e.g. Mirror — variable cost
-            map[name] = card.getInt("elixir")
+            cardNames.add(name)
+            if (!card.isNull("elixir")) {
+                costMap[name] = card.getInt("elixir")
+            }
         }
-        costs = map
+        costs = costMap
+        names = cardNames.distinct().sortedBy { it.lowercase() }
         loaded = true
     }
 
-    /** Returns null if the card name isn't recognized or has variable cost. */
     fun costOf(cardName: String): Int? = costs[cardName]
-
-    fun allCardNames(): Set<String> = costs.keys
+    fun allCardNames(): List<String> = names
 }
